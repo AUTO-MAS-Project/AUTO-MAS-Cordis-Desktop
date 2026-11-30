@@ -1,0 +1,27 @@
+appId: org.cordismas.desktop
+productName: AUTO-MASC
+asar: false
+directories:
+  output: release
+files:
+  - desktop/**/*
+  - package.json
+  - LICENSE
+npmRebuild: false
+win:
+  icon: desktop/app-icon.png
+  target:
+    - nsis
+    - portable
+nsis:
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  license: LICENSE
+portable:
+  artifactName: ${productName}-${version}-win-${arch}-portable.${ext}
+mac:
+  target: dmg
+linux:
+  target: AppImage
+  category: Utility

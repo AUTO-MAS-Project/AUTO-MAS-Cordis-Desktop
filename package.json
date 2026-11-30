@@ -1,0 +1,27 @@
+{
+  "name": "auto-mas-cordis-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop host for AUTO-MAS Cordis",
+  "license": "AGPL-3.0-only",
+  "author": "AUTO-MAS Project",
+  "repository": "github:AUTO-MAS-Project/AUTO-MAS-Cordis-Desktop",
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "install-electron && electron .",
+    "install:local": "node scripts/install-local.mjs",
+    "package:dir": "electron-builder --dir --publish never",
+    "package:desktop": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "@auto-mas/runtime": "0.8.1",
+    "@auto-mas/auto-mas-plugin-desktop": "0.2.1"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  }
+}

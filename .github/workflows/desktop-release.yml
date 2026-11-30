@@ -1,0 +1,56 @@
+name: 桌面发行
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 将当前版本发布到其已有 Git 标签
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package:desktop -- --win --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: auto-masc-windows-x64
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: package
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: auto-masc-windows-x64
+          path: release
+      - name: 发布当前 Git 标签
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw "Select the tag v$version when publishing." }
+          $assets = @(Get-ChildItem -LiteralPath release -File | ForEach-Object { $_.FullName })
+          gh release create "v$version" @assets --verify-tag --title "AUTO-MASC Desktop $version" --generate-notes
+          exit $LASTEXITCODE

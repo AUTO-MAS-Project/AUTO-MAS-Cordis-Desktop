@@ -1,0 +1,80 @@
+name: Windows 安装验收
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_installer:
+        description: 旧安装器的草稿 Release asset ID
+        required: true
+      new_installer:
+        description: 新安装器的草稿 Release asset ID
+        required: true
+      harness:
+        description: 本地验收脚本 ZIP 的草稿 Release asset ID
+        required: true
+      new_version:
+        description: 新安装器的版本
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 下载待验收归档
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAS_OLD_ASSET: ${{ inputs.old_installer }}
+          MAS_NEW_ASSET: ${{ inputs.new_installer }}
+          MAS_HARNESS_ASSET: ${{ inputs.harness }}
+          MAS_SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP mas-acceptance
+          New-Item -ItemType Directory -Path $root | Out-Null
+          function Get-Archive([string]$id, [string]$name) {
+            if ($id -notmatch '^\d+$') { throw "Invalid release asset ID for $name" }
+            $url = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/assets/$id"
+            curl.exe --fail --silent --show-error --retry 2 --location `
+              -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/octet-stream' `
+              --output (Join-Path $root $name) $url
+            if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
+          }
+          if ($env:MAS_SCENARIO -eq 'upgrade') { Get-Archive $env:MAS_OLD_ASSET 'old-setup.exe' }
+          Get-Archive $env:MAS_NEW_ASSET 'new-setup.exe'
+          Get-Archive $env:MAS_HARNESS_ASSET 'harness.zip'
+          Expand-Archive -LiteralPath (Join-Path $root 'harness.zip') -DestinationPath $root
+          npm.cmd install --prefix $root --no-audit --no-fund playwright-core@1.65.1
+          exit $LASTEXITCODE
+      - name: 验证安装与启动
+        shell: pwsh
+        env:
+          MAS_SCENARIO: ${{ matrix.scenario }}
+          MAS_NEW_VERSION: ${{ inputs.new_version }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP mas-acceptance
+          $masHarnessArgs = @{
+            Scenario = $env:MAS_SCENARIO
+            NewInstaller = Join-Path $root 'new-setup.exe'
+            NewVersion = $env:MAS_NEW_VERSION
+            PlaywrightCore = Join-Path $root 'node_modules/playwright-core'
+          }
+          if ($env:MAS_SCENARIO -eq 'upgrade') { $masHarnessArgs.OldInstaller = Join-Path $root 'old-setup.exe' }
+          & (Join-Path $root 'github-hosted.ps1') @masHarnessArgs
+      - name: 保存验收证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 安装验收-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/mas-evidence-${{ matrix.scenario }}
+          if-no-files-found: warn
