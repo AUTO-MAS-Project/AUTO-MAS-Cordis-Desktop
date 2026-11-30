@@ -20,7 +20,40 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 取得草稿归档
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAS_OLD_ASSET: ${{ inputs.old_installer }}
+          MAS_NEW_ASSET: ${{ inputs.new_installer }}
+          MAS_HARNESS_ASSET: ${{ inputs.harness }}
+        run: |
+          root="$RUNNER_TEMP/mas-acceptance"
+          mkdir "$root"
+          fetch_asset() {
+            local id="$1" name="$2"
+            [[ "$id" =~ ^[0-9]+$ ]]
+            curl --fail --silent --show-error --retry 2 --location \
+              --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/octet-stream' \
+              --output "$root/$name" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$id"
+          }
+          fetch_asset "$MAS_OLD_ASSET" old-setup.exe
+          fetch_asset "$MAS_NEW_ASSET" new-setup.exe
+          fetch_asset "$MAS_HARNESS_ASSET" harness.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-inputs
+          path: ${{ runner.temp }}/mas-acceptance
+          compression-level: 0
+          if-no-files-found: error
+
   install:
+    needs: prepare
     runs-on: windows-2025
     timeout-minutes: 28
     strategy:
@@ -31,28 +64,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: 下载待验收归档
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-acceptance-inputs
+          path: ${{ runner.temp }}/mas-acceptance
+      - name: 安装验收脚本依赖
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MAS_OLD_ASSET: ${{ inputs.old_installer }}
-          MAS_NEW_ASSET: ${{ inputs.new_installer }}
-          MAS_HARNESS_ASSET: ${{ inputs.harness }}
-          MAS_SCENARIO: ${{ matrix.scenario }}
         run: |
           $root = Join-Path $env:RUNNER_TEMP mas-acceptance
-          New-Item -ItemType Directory -Path $root | Out-Null
-          function Get-Archive([string]$id, [string]$name) {
-            if ($id -notmatch '^\d+$') { throw "Invalid release asset ID for $name" }
-            $url = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/assets/$id"
-            curl.exe --fail --silent --show-error --retry 2 --location `
-              -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/octet-stream' `
-              --output (Join-Path $root $name) $url
-            if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
-          }
-          if ($env:MAS_SCENARIO -eq 'upgrade') { Get-Archive $env:MAS_OLD_ASSET 'old-setup.exe' }
-          Get-Archive $env:MAS_NEW_ASSET 'new-setup.exe'
-          Get-Archive $env:MAS_HARNESS_ASSET 'harness.zip'
           Expand-Archive -LiteralPath (Join-Path $root 'harness.zip') -DestinationPath $root
           npm.cmd install --prefix $root --no-audit --no-fund playwright-core@1.65.1
           exit $LASTEXITCODE
