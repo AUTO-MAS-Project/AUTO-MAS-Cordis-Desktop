@@ -7,6 +7,9 @@ on:
         description: 将当前版本发布到其已有 Git 标签
         type: boolean
         default: false
+      runtime_bundle_release:
+        description: 提供配套 Runtime 归档的 Release 标签，留空时从 npm 安装
+        required: false
 
 permissions:
   contents: read
@@ -21,7 +24,25 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - if: inputs.runtime_bundle_release == ''
+        run: npm ci
+      - if: inputs.runtime_bundle_release != ''
+        name: 从发行归档安装 Runtime
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAS_RUNTIME_BUNDLE_RELEASE: ${{ inputs.runtime_bundle_release }}
+        run: |
+          if ($env:MAS_RUNTIME_BUNDLE_RELEASE -notmatch '^v\d+\.\d+\.\d+$') { throw '请输入有效的发行标签' }
+          $masBundle = Join-Path $env:RUNNER_TEMP mas-runtime-npm
+          New-Item -ItemType Directory -Path $masBundle | Out-Null
+          gh release download $env:MAS_RUNTIME_BUNDLE_RELEASE --repo $env:GITHUB_REPOSITORY --pattern 'runtime-npm-*.zip' --dir $masBundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $masArchives = @(Get-ChildItem -LiteralPath $masBundle -Filter 'runtime-npm-*.zip' -File)
+          if ($masArchives.Count -ne 1) { throw '发行版须包含一个 Runtime 归档' }
+          Expand-Archive -LiteralPath $masArchives[0].FullName -DestinationPath $masBundle
+          npm run install:local -- $masBundle
+          exit $LASTEXITCODE
       - run: npm run package:desktop -- --win --x64
       - uses: actions/upload-artifact@v4
         with:
