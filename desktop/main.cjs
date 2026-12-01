@@ -3,9 +3,10 @@
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const { writeFile } = require('node:fs/promises')
-const { join, posix, win32 } = require('node:path')
+const { dirname, join, posix, win32 } = require('node:path')
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, session, Tray } = require('electron')
 const { createDesktopCapabilities } = require('./capabilities.cjs')
+const { installedDataDirectory } = require('./data-directory.cjs')
 
 const projectRoot = join(__dirname, '..')
 const iconPath = join(__dirname, 'app-icon.png')
@@ -44,6 +45,10 @@ function startBackend() {
     const cwd = app.isPackaged ? process.resourcesPath : projectRoot
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_HOST: '127.0.0.1', MAS_PORT: '0', MAS_TOKEN: token,
       MAS_HEADLESS: '0', MAS_MANAGED_DESKTOP: '1' }
+    if (process.platform === 'win32' && app.isPackaged && !env.MAS_DATA_DIR && !env.PORTABLE_EXECUTABLE_FILE) {
+      const directory = installedDataDirectory(dirname(process.execPath))
+      if (directory) env.MAS_DATA_DIR = directory
+    }
     delete env.MAS_WEB_DIR
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', entry], {
       cwd, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],

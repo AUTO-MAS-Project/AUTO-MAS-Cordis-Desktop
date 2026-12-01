@@ -20,6 +20,10 @@ npm start
 
 Windows 上运行 `npm run package:dir` 生成 `release/win-unpacked`，或运行 `npm run package:desktop` 生成 NSIS 安装包和便携版。两个产物都包含 Runtime 和桌面插件。
 
+Windows 安装向导可分别选择程序目录和数据目录。数据目录默认使用当前用户的 `%USERPROFILE%\.cordis-mas`。要继续使用原有账号、任务和插件，请选择包含原有 `mas.db` 的目录。选择其他位置会直接使用该目录，原数据仍保存在原处。静默升级沿用上次安装的选择，卸载保留数据。
+
+显式设置 `MAS_DATA_DIR` 可覆盖安装器保存的位置。便携版默认使用当前用户的 `.cordis-mas`，也可通过该环境变量指定数据目录。附着到已有 WebUI 时，数据位置由该 WebUI 的后端决定。
+
 GitHub Actions 的「桌面发行」使用同一锁文件构建 Windows x64 安装包和便携版。发布时选择与 `package.json` 版本一致的标签。若使用已公开的 Runtime 归档，可提供归档所在的 Release 标签。
 
 如需连接已经运行的 WebUI，可设置 `MAS_DESKTOP_URL` 为该服务的回环 HTTP 地址，例如 `http://127.0.0.1:5141`。若对应服务要求令牌，还需设置 `MAS_TOKEN`。附着模式退出时，已存在的 Web 服务继续运行。
