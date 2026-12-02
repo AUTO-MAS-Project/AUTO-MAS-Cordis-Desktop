@@ -10,6 +10,10 @@ on:
         description: 将当前版本发布到其已有 Git 标签
         type: boolean
         default: false
+      release_tag:
+        description: 检出并打包已有发行标签，留空时使用触发工作流的引用
+        required: false
+        type: string
       runtime_bundle_release:
         description: 提供配套 Runtime 归档的 Release 标签，留空时从 npm 安装
         required: false
@@ -17,8 +21,11 @@ on:
 permissions:
   contents: read
 
+env:
+  MAS_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release-${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -51,12 +58,20 @@ jobs:
             assets: release/*.dmg
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
       - name: 核对发行标签
-        if: github.event_name == 'push' || inputs.publish
+        if: github.event_name == 'push' || inputs.publish || inputs.release_tag
         shell: pwsh
+        env:
+          MAS_REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw "Select the tag v$version when publishing." }
+          if ((!$env:MAS_REQUESTED_TAG -and $env:GITHUB_REF_TYPE -ne 'tag') -or $env:MAS_RELEASE_TAG -ne "v$version") {
+            throw "Select the tag v$version when publishing."
+          }
+          $tagCommit = git rev-parse --verify "refs/tags/$env:MAS_RELEASE_TAG^{commit}"
+          if ($LASTEXITCODE -ne 0 -or $tagCommit -ne (git rev-parse HEAD)) { throw 'Checkout does not match the release tag.' }
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -98,12 +113,16 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          icon="$RUNNER_TEMP/mas-mac-icon.png"
+          sips -z 512 512 desktop/app-icon.png --out "$icon"
+          args=(--mac "--$MAS_BUILD_ARCH" "-c.mac.icon=$icon")
           if [[ -n "$CSC_LINK" ]]; then
-            npm run package:desktop -- --mac "--$MAS_BUILD_ARCH" -c.mac.forceCodeSigning=true
+            args+=(-c.mac.forceCodeSigning=true)
           else
             echo "::warning::macOS DMG uses ad-hoc signing and is not notarized."
-            npm run package:desktop -- --mac "--$MAS_BUILD_ARCH" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+            args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false)
           fi
+          npm run package:desktop -- "${args[@]}"
       - name: 核对平台产物
         shell: pwsh
         env:
@@ -111,7 +130,8 @@ jobs:
           MAS_BUILD_ARCH: ${{ matrix.arch }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $base = "AUTO-MASC-$version-$env:MAS_BUILD_PLATFORM-$env:MAS_BUILD_ARCH"
+          $arch = if ($env:MAS_BUILD_PLATFORM -eq 'linux' -and $env:MAS_BUILD_ARCH -eq 'x64') { 'x86_64' } else { $env:MAS_BUILD_ARCH }
+          $base = "AUTO-MASC-$version-$env:MAS_BUILD_PLATFORM-$arch"
           $expected = switch ($env:MAS_BUILD_PLATFORM) {
             'win' { "$base-setup.exe"; "$base-portable.exe" }
             'linux' { "$base.AppImage" }
@@ -145,6 +165,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          version="${MAS_RELEASE_TAG#v}"
+          gh release create "$MAS_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "AUTO-MASC Desktop $version" --generate-notes release/*
