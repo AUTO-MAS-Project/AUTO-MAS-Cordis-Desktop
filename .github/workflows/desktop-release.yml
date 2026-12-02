@@ -119,6 +119,7 @@ jobs:
           if [[ -n "$CSC_LINK" ]]; then
             args+=(-c.mac.forceCodeSigning=true)
           else
+            unset CSC_LINK CSC_KEY_PASSWORD
             echo "::warning::macOS DMG uses ad-hoc signing and is not notarized."
             args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false)
           fi
