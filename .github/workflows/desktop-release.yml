@@ -1,6 +1,9 @@
 name: 桌面发行
 
 on:
+  push:
+    tags:
+      - 'v*.*.*'
   workflow_dispatch:
     inputs:
       publish:
@@ -14,19 +17,53 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package:
-    runs-on: windows-2025
-    timeout-minutes: 30
+    name: 打包 ${{ matrix.platform }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            arch: x64
+            runner: windows-2025
+            assets: |
+              release/*.exe
+              release/*.blockmap
+              release/latest.yml
+          - platform: linux
+            arch: x64
+            runner: ubuntu-24.04
+            assets: release/*.AppImage
+          - platform: mac
+            arch: x64
+            runner: macos-15-intel
+            assets: release/*.dmg
+          - platform: mac
+            arch: arm64
+            runner: macos-15
+            assets: release/*.dmg
     steps:
       - uses: actions/checkout@v4
+      - name: 核对发行标签
+        if: github.event_name == 'push' || inputs.publish
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw "Select the tag v$version when publishing." }
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - if: inputs.runtime_bundle_release == ''
+      - if: ${{ !inputs.runtime_bundle_release }}
         run: npm ci
-      - if: inputs.runtime_bundle_release != ''
+      - if: inputs.runtime_bundle_release
         name: 从发行归档安装 Runtime
         shell: pwsh
         env:
@@ -43,35 +80,71 @@ jobs:
           Expand-Archive -LiteralPath $masArchives[0].FullName -DestinationPath $masBundle
           npm run install:local -- $masBundle
           exit $LASTEXITCODE
-      - run: npm run package:desktop -- --win --x64
+      - name: 生成安装包
+        shell: bash
+        env:
+          MAS_BUILD_PLATFORM: ${{ matrix.platform }}
+          MAS_BUILD_ARCH: ${{ matrix.arch }}
+        if: matrix.platform != 'mac'
+        run: npm run package:desktop -- "--$MAS_BUILD_PLATFORM" "--$MAS_BUILD_ARCH"
+      - name: 生成 macOS DMG
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          MAS_BUILD_ARCH: ${{ matrix.arch }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -n "$CSC_LINK" ]]; then
+            npm run package:desktop -- --mac "--$MAS_BUILD_ARCH" -c.mac.forceCodeSigning=true
+          else
+            echo "::warning::macOS DMG uses ad-hoc signing and is not notarized."
+            npm run package:desktop -- --mac "--$MAS_BUILD_ARCH" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+          fi
+      - name: 核对平台产物
+        shell: pwsh
+        env:
+          MAS_BUILD_PLATFORM: ${{ matrix.platform }}
+          MAS_BUILD_ARCH: ${{ matrix.arch }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $base = "AUTO-MASC-$version-$env:MAS_BUILD_PLATFORM-$env:MAS_BUILD_ARCH"
+          $expected = switch ($env:MAS_BUILD_PLATFORM) {
+            'win' { "$base-setup.exe"; "$base-portable.exe" }
+            'linux' { "$base.AppImage" }
+            'mac' { "$base.dmg" }
+          }
+          foreach ($name in $expected) {
+            $file = Get-Item -LiteralPath (Join-Path release $name) -ErrorAction Stop
+            if ($file.Length -eq 0) { throw "Empty Desktop artifact: $name" }
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: auto-masc-windows-x64
-          path: |
-            release/*.exe
-            release/*.blockmap
-            release/latest.yml
+          name: auto-masc-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ matrix.assets }}
+          compression-level: 0
           if-no-files-found: error
 
   publish:
-    if: inputs.publish
+    if: github.event_name == 'push' || inputs.publish
     needs: package
-    runs-on: windows-2025
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: auto-masc-windows-x64
+          pattern: auto-masc-*
           path: release
-      - name: 发布当前 Git 标签
-        shell: pwsh
+          merge-multiple: true
+      - name: 发布所有平台产物
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw "Select the tag v$version when publishing." }
-          $assets = @(Get-ChildItem -LiteralPath release -File | ForEach-Object { $_.FullName })
-          gh release create "v$version" @assets --verify-tag --title "AUTO-MASC Desktop $version" --generate-notes
-          exit $LASTEXITCODE
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "AUTO-MASC Desktop $version" --generate-notes release/*

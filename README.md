@@ -24,6 +24,16 @@ Windows 安装向导可分别选择程序目录和数据目录。数据目录默
 
 显式设置 `MAS_DATA_DIR` 可覆盖安装器保存的位置。便携版默认使用当前用户的 `.cordis-mas`，也可通过该环境变量指定数据目录。附着到已有 WebUI 时，数据位置由该 WebUI 的后端决定。
 
-GitHub Actions 的「桌面发行」使用同一锁文件构建 Windows x64 安装包和便携版。发布时选择与 `package.json` 版本一致的标签。若使用已公开的 Runtime 归档，可提供归档所在的 Release 标签。
+GitHub Actions 的「桌面发行」使用同一份 npm 锁文件，在各平台的 runner 上构建下列产物。
+
+| 平台 | 架构 | 产物 |
+| --- | --- | --- |
+| Windows | x64 | NSIS 安装包、便携版 |
+| Linux | x64 | AppImage |
+| macOS | Intel x64、Apple Silicon arm64 | 各一个 DMG |
+
+推送与 `package.json` 版本一致的新标签（例如 `v1.0.1`）后，四个打包任务都成功才会创建同一个 GitHub Release。手动运行时，默认只保留 Actions 产物。需要发布时选择对应的 Git 标签并勾选 `publish`。若使用已公开的 Runtime 归档，可提供归档所在的 Release 标签。
+
+macOS 默认生成临时签名（ad-hoc）的 DMG，下载后可能被 Gatekeeper 拦截。要生成正式签名和公证版本，在 Actions secrets 配置 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。Linux AppImage 下载后需要赋予执行权限。各平台都随包提供 Desktop 和 Runtime，业务插件的系统要求取决于对应插件。
 
 如需连接已经运行的 WebUI，可设置 `MAS_DESKTOP_URL` 为该服务的回环 HTTP 地址，例如 `http://127.0.0.1:5141`。若对应服务要求令牌，还需设置 `MAS_TOKEN`。附着模式退出时，已存在的 Web 服务继续运行。

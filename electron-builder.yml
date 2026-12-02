@@ -22,7 +22,11 @@ nsis:
 portable:
   artifactName: ${productName}-${version}-win-${arch}-portable.${ext}
 mac:
+  icon: desktop/app-icon.png
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
   target: dmg
 linux:
+  icon: desktop/app-icon.png
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
   target: AppImage
   category: Utility
