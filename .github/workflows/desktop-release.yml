@@ -77,7 +77,7 @@ jobs:
           node-version: 24
           cache: npm
       - if: ${{ !inputs.runtime_bundle_release }}
-        run: npm ci
+        run: npm ci --registry=https://registry.npmjs.org
       - if: inputs.runtime_bundle_release
         name: 从发行归档安装 Runtime
         shell: pwsh

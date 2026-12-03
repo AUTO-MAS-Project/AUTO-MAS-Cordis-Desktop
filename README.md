@@ -32,7 +32,7 @@ GitHub Actions 的「桌面发行」使用同一份 npm 锁文件，在各平台
 | Linux | x64 | AppImage |
 | macOS | Intel x64、Apple Silicon arm64 | 各一个 DMG |
 
-推送与 `package.json` 版本一致的新标签（例如 `v1.0.1`）后，四个打包任务都成功才会创建同一个 GitHub Release。手动运行时，默认只保留 Actions 产物。需要用最新版工作流重新构建已存在的标签时，从 `main` 启动工作流、填写 `release_tag` 并勾选 `publish`。工作流会检出指定标签的源码，并使用同一个标签发布。若使用已公开的 Runtime 归档，可提供归档所在的 Release 标签。
+推送与 `package.json` 版本一致的新标签（例如 `v1.0.2`）后，四个打包任务都成功才会创建同一个 GitHub Release。手动运行时，默认只保留 Actions 产物。需要用最新版工作流重新构建已存在的标签时，从 `main` 启动工作流、填写 `release_tag` 并勾选 `publish`。工作流会检出指定标签的源码，并使用同一个标签发布。标签触发的正式发行从 npm 官方源安装锁定依赖。手动构建时，也可通过发行标签指定已公开的 Runtime 归档。
 
 macOS 默认生成临时签名（ad-hoc）的 DMG，下载后可能被 Gatekeeper 拦截。要生成正式签名和公证版本，在 Actions secrets 配置 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` 和 `APPLE_TEAM_ID`。Linux AppImage 下载后需要赋予执行权限。各平台都随包提供 Desktop 和 Runtime，业务插件的系统要求取决于对应插件。
 
