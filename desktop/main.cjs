@@ -43,7 +43,7 @@ function startBackend() {
   return new Promise((resolve, reject) => {
     const entry = require.resolve('@auto-mas/runtime/desktop')
     const cwd = app.isPackaged ? process.resourcesPath : projectRoot
-    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_HOST: '127.0.0.1', MAS_PORT: '0', MAS_TOKEN: token,
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAS_HOST: '127.0.0.1', MAS_PORT: process.env.MAS_PORT || '0', MAS_TOKEN: token,
       MAS_HEADLESS: '0', MAS_MANAGED_DESKTOP: '1' }
     if (process.platform === 'win32' && app.isPackaged && !env.MAS_DATA_DIR && !env.PORTABLE_EXECUTABLE_FILE) {
       const directory = installedDataDirectory(dirname(process.execPath))
